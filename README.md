@@ -2,7 +2,7 @@
 
 Бэкенд-сервис заказов на Go (выполнила Алинка Лисянская): создание заказа, получение заказа и списка,
 смена статуса по правилам жизненного цикла и история статусов.
-Хранилище in-memory, HTTP-роутер — [chi](https://github.com/go-chi/chi).
+Хранилище in-memory, HTTP-роутер [chi](https://github.com/go-chi/chi).
 
 ## Быстрый старт
 
@@ -86,7 +86,7 @@ curl -s localhost:8080/api/v1/orders/<id>
 curl -s localhost:8080/api/v1/orders/<id>/history
 ```
 
-Ответ списка: `{"orders": [...]}` (пустой список — `[]`, не `null`).
+Ответ списка: `{"orders": [...]}` (пустой список `[]`, не `null`).
 Ответ истории: `{"order_id": "...", "history": [{"status": "...", "changed_at": "..."}]}`.
 
 ## Бизнес-правила
@@ -142,7 +142,7 @@ curl -s localhost:8080/api/v1/orders/<id>/history
 ## Архитектура
 
 ```
-HTTP request → handler → service → repository → in-memory storage
+HTTP request => handler => service => repository => in-memory storage
 ```
 
 | Слой | Пакет | Ответственность |
@@ -152,26 +152,14 @@ HTTP request → handler → service → repository → in-memory storage
 | repository | `internal/repository/memory` | Хранение заказов, получение по ID и списком |
 | domain | `internal/order` | Модели `Order`, `Item`, `StatusChange`, доменные ошибки, интерфейс `Repository` |
 
-* Зависимости передаются через конструкторы: `memory.NewOrderRepository()` →
-  `service.New(repo)` → `handler.NewRouter(svc, logger)`; сборка — в `cmd/api/main.go`.
-* Репозиторий описан интерфейсом `order.Repository`; хендлер зависит от интерфейса
-  `handler.OrderService`, поэтому каждый слой тестируется с подменой соседнего.
-* Смена статуса атомарна: `Repository.Update` выполняет «прочитать → проверить переход →
-  записать» под одной блокировкой, поэтому два параллельных PATCH не могут нарушить
-  правила переходов (есть тест на конкурентный доступ).
-* Репозиторий возвращает глубокие копии, поэтому код снаружи не может изменить хранилище
-  в обход сервиса.
-* Время и генератор ID внедряются в сервис через опции (`WithClock`, `WithIDGenerator`) —
-  это делает тесты детерминированными.
+## Надёжность
 
-## Надёжность и наблюдаемость
+Middleware (порядок: `RequestID => Logging => Recovery`):
 
-Middleware (порядок: `RequestID → Logging → Recovery`):
-
-* **RequestID** — берёт `X-Request-ID` из запроса или генерирует, кладёт в контекст и в ответ;
-* **Logging** — структурированный JSON-лог (`log/slog`) на каждый запрос с полями
+* **RequestID** берёт `X-Request-ID` из запроса или генерирует, кладёт в контекст и в ответ;
+* **Logging** структурированный JSON-лог (`log/slog`) на каждый запрос с полями
   `method`, `path`, `status`, `duration`, `request_id`;
-* **Recovery** — перехватывает панику, пишет её в лог со стеком и возвращает безопасный 500.
+* **Recovery** перехватывает панику, пишет её в лог со стеком и возвращает безопасный 500.
 
 Пример строки лога:
 
