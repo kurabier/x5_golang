@@ -1,4 +1,4 @@
-.PHONY: run build test test-race cover cover-html vet fmt tidy check clean
+.PHONY: run build test test-race cover cover-html vet fmt tidy check clean test-integration
 
 BIN := bin/order-service
 
@@ -39,3 +39,17 @@ check:
 
 clean:
 	rm -rf bin coverage.out
+
+# Интеграционные и API-тесты на настоящей PostgreSQL: поднимает временную
+# базу в Docker на порту 5433, прогоняет тесты и удаляет контейнер.
+TEST_DB_CONTAINER := order-service-testdb
+TEST_DB_URL       := postgres://orders:orders@localhost:5433/orders_test?sslmode=disable
+
+test-integration:
+	docker run -d --rm --name $(TEST_DB_CONTAINER) \
+		-e POSTGRES_USER=orders -e POSTGRES_PASSWORD=orders -e POSTGRES_DB=orders_test \
+		-p 5433:5432 postgres:16-alpine
+	@until docker exec $(TEST_DB_CONTAINER) pg_isready -h 127.0.0.1 -U orders -d orders_test >/dev/null 2>&1; do sleep 1; done
+	TEST_DATABASE_URL='$(TEST_DB_URL)' go test ./internal/repository/postgres/... -count=1 -v; \
+		status=$$?; docker rm -f $(TEST_DB_CONTAINER) >/dev/null; exit $$status
+
