@@ -97,7 +97,7 @@ func (r *OrderRepository) List(ctx context.Context) ([]*order.Order, error) {
 	if err != nil {
 		return nil, fmt.Errorf("select orders: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	orders := make([]*order.Order, 0)
 	for rows.Next() {
