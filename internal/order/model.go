@@ -1,6 +1,9 @@
 package order
 
-import "time"
+import (
+	"regexp"
+	"time"
+)
 
 type Status string
 
@@ -18,6 +21,13 @@ func (s Status) Valid() bool {
 	default:
 		return false
 	}
+}
+
+var idRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// IsValidID сообщает, похожа ли строка на идентификатор заказа (UUID).
+func IsValidID(id string) bool {
+	return idRe.MatchString(id)
 }
 
 type Item struct {

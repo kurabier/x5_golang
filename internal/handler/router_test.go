@@ -18,6 +18,8 @@ import (
 	"order-service/internal/service"
 )
 
+const missingID = "00000000-0000-4000-8000-000000000000"
+
 func discardLogger() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }
 
 func newServer(t *testing.T) http.Handler {
@@ -145,7 +147,8 @@ func TestGetAndListOrders(t *testing.T) {
 		wantCode   string
 	}{
 		{name: "существующий", id: o1.ID, wantStatus: 200},
-		{name: "отсутствующий", id: "nope", wantStatus: 404, wantCode: handler.CodeOrderNotFound},
+		{name: "отсутствующий", id: missingID, wantStatus: 404, wantCode: handler.CodeOrderNotFound},
+		{name: "id не UUID", id: "nope", wantStatus: 400, wantCode: handler.CodeValidation},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -178,10 +181,11 @@ func TestUpdateStatusAndHistory(t *testing.T) {
 		wantCode   string
 	}{
 		{name: "new -> processing", id: o.ID, body: `{"status":"processing"}`, wantStatus: 200},
+		{name: "не найден: 404", id: missingID, body: `{"status":"processing"}`, wantStatus: 404, wantCode: handler.CodeOrderNotFound},
+		{name: "id не UUID: 400", id: "nope", body: `{"status":"processing"}`, wantStatus: 400, wantCode: handler.CodeValidation},
 		{name: "processing -> new: 409", id: o.ID, body: `{"status":"new"}`, wantStatus: 409, wantCode: handler.CodeInvalidStatusTransition},
 		{name: "неизвестный статус: 400", id: o.ID, body: `{"status":"shipped"}`, wantStatus: 400, wantCode: handler.CodeValidation},
 		{name: "битый JSON: 400", id: o.ID, body: `{"status":`, wantStatus: 400, wantCode: handler.CodeInvalidJSON},
-		{name: "не найден: 404", id: "nope", body: `{"status":"processing"}`, wantStatus: 404, wantCode: handler.CodeOrderNotFound},
 		{name: "processing -> completed", id: o.ID, body: `{"status":"completed"}`, wantStatus: 200},
 		{name: "completed -> cancelled: 409", id: o.ID, body: `{"status":"cancelled"}`, wantStatus: 409, wantCode: handler.CodeInvalidStatusTransition},
 	}
@@ -215,8 +219,12 @@ func TestUpdateStatusAndHistory(t *testing.T) {
 		}
 	}
 
-	if rec := do(t, h, http.MethodGet, "/api/v1/orders/nope/history", ""); rec.Code != 404 {
+	if rec := do(t, h, http.MethodGet, "/api/v1/orders/"+missingID+"/history", ""); rec.Code != 404 {
 		t.Errorf("history of missing order: status %d", rec.Code)
+	}
+
+	if rec := do(t, h, http.MethodGet, "/api/v1/orders/nope/history", ""); rec.Code != 400 {
+		t.Errorf("history with malformed id: status %d, want 400", rec.Code)
 	}
 }
 
@@ -247,9 +255,9 @@ func TestInternalErrorsAreHidden(t *testing.T) {
 
 	tests := []struct{ method, path, body string }{
 		{http.MethodGet, "/api/v1/orders", ""},
-		{http.MethodGet, "/api/v1/orders/x", ""},
-		{http.MethodGet, "/api/v1/orders/x/history", ""},
-		{http.MethodPatch, "/api/v1/orders/x/status", `{"status":"processing"}`},
+		{http.MethodGet, "/api/v1/orders/" + missingID, ""},
+		{http.MethodGet, "/api/v1/orders/" + missingID + "/history", ""},
+		{http.MethodPatch, "/api/v1/orders/" + missingID + "/status", `{"status":"processing"}`},
 		{http.MethodPost, "/api/v1/orders", `{"items":[{"name":"A","quantity":1,"price":1}]}`},
 	}
 	for _, tt := range tests {

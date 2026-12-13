@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 
 	"order-service/internal/order"
 )
@@ -45,8 +44,6 @@ VALUES ($1, $2, $3)`
 	updateStatusSQL = `UPDATE orders SET status = $2 WHERE id = $1`
 )
 
-var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-
 type OrderRepository struct {
 	db *sql.DB
 }
@@ -81,7 +78,7 @@ func (r *OrderRepository) Create(ctx context.Context, o *order.Order) error {
 }
 
 func (r *OrderRepository) GetByID(ctx context.Context, id string) (*order.Order, error) {
-	if !uuidRe.MatchString(id) {
+	if !order.IsValidID(id) {
 		return nil, order.ErrNotFound
 	}
 
@@ -117,7 +114,7 @@ func (r *OrderRepository) List(ctx context.Context) ([]*order.Order, error) {
 }
 
 func (r *OrderRepository) Update(ctx context.Context, id string, fn order.UpdateFunc) (*order.Order, error) {
-	if !uuidRe.MatchString(id) {
+	if !order.IsValidID(id) {
 		return nil, order.ErrNotFound
 	}
 

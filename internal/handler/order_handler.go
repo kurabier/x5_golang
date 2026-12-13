@@ -14,11 +14,8 @@ import (
 	"order-service/internal/order"
 )
 
-const maxBodyBytes = 1 << 20 // 1 MiB
+const maxBodyBytes = 1 << 20
 
-// OrderService — то, что хендлеру нужно от слоя бизнес-логики.
-// Интерфейс объявлен на стороне потребителя, чтобы хендлер можно было
-// тестировать с подменой сервиса.
 type OrderService interface {
 	Create(ctx context.Context, items []order.Item) (*order.Order, error)
 	Get(ctx context.Context, id string) (*order.Order, error)
@@ -27,60 +24,46 @@ type OrderService interface {
 	History(ctx context.Context, id string) ([]order.StatusChange, error)
 }
 
-// OrderHandler — HTTP-слой: разбирает запрос, вызывает сервис, формирует ответ.
 type OrderHandler struct {
 	svc    OrderService
 	logger *slog.Logger
 }
 
-// NewOrderHandler создаёт хендлер заказов.
 func NewOrderHandler(svc OrderService, logger *slog.Logger) *OrderHandler {
 	return &OrderHandler{svc: svc, logger: logger}
 }
 
-// --- DTO ---
-
-// CreateOrderRequest — тело POST /api/v1/orders.
 type CreateOrderRequest struct {
 	Items []ItemRequest `json:"items"`
 }
 
-// ItemRequest — позиция в запросе на создание.
 type ItemRequest struct {
 	Name     string `json:"name"`
 	Quantity int64  `json:"quantity"`
 	Price    int64  `json:"price"`
 }
 
-// UpdateStatusRequest — тело PATCH /api/v1/orders/{id}/status.
 type UpdateStatusRequest struct {
 	Status order.Status `json:"status"`
 }
 
-// ListOrdersResponse — ответ GET /api/v1/orders.
 type ListOrdersResponse struct {
 	Orders []*order.Order `json:"orders"`
 }
 
-// HistoryResponse — ответ GET /api/v1/orders/{id}/history.
 type HistoryResponse struct {
 	OrderID string               `json:"order_id"`
 	History []order.StatusChange `json:"history"`
 }
 
-// HealthResponse — ответ GET /health.
 type HealthResponse struct {
 	Status string `json:"status"`
 }
 
-// --- handlers ---
-
-// Health — проверка доступности сервиса.
 func Health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, HealthResponse{Status: "ok"})
 }
 
-// Create — POST /api/v1/orders.
 func (h *OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req CreateOrderRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -102,7 +85,6 @@ func (h *OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, o)
 }
 
-// List — GET /api/v1/orders.
 func (h *OrderHandler) List(w http.ResponseWriter, r *http.Request) {
 	orders, err := h.svc.List(r.Context())
 	if err != nil {
@@ -115,9 +97,12 @@ func (h *OrderHandler) List(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ListOrdersResponse{Orders: orders})
 }
 
-// Get — GET /api/v1/orders/{id}.
 func (h *OrderHandler) Get(w http.ResponseWriter, r *http.Request) {
-	o, err := h.svc.Get(r.Context(), chi.URLParam(r, "id"))
+	id, ok := orderID(w, r)
+	if !ok {
+		return
+	}
+	o, err := h.svc.Get(r.Context(), id)
 	if err != nil {
 		h.respondError(w, r, err)
 		return
@@ -125,14 +110,17 @@ func (h *OrderHandler) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, o)
 }
 
-// UpdateStatus — PATCH /api/v1/orders/{id}/status.
 func (h *OrderHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
+	id, ok := orderID(w, r)
+	if !ok {
+		return
+	}
 	var req UpdateStatusRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, CodeInvalidJSON, err.Error())
 		return
 	}
-	o, err := h.svc.UpdateStatus(r.Context(), chi.URLParam(r, "id"), req.Status)
+	o, err := h.svc.UpdateStatus(r.Context(), id, req.Status)
 	if err != nil {
 		h.respondError(w, r, err)
 		return
@@ -140,9 +128,11 @@ func (h *OrderHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, o)
 }
 
-// History — GET /api/v1/orders/{id}/history.
 func (h *OrderHandler) History(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	id, ok := orderID(w, r)
+	if !ok {
+		return
+	}
 	history, err := h.svc.History(r.Context(), id)
 	if err != nil {
 		h.respondError(w, r, err)
@@ -151,8 +141,16 @@ func (h *OrderHandler) History(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, HistoryResponse{OrderID: id, History: history})
 }
 
-// respondError пишет ошибку в едином формате; неожиданные ошибки логируются
-// целиком, а клиенту уходит только безопасное сообщение.
+// Строка не в формате UUID это некорректный запрос (400), а не «заказ не найден» (404).
+func orderID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id := chi.URLParam(r, "id")
+	if !order.IsValidID(id) {
+		writeError(w, http.StatusBadRequest, CodeValidation, "id: must be a valid UUID")
+		return "", false
+	}
+	return id, true
+}
+
 func (h *OrderHandler) respondError(w http.ResponseWriter, r *http.Request, err error) {
 	status, code, msg := mapError(err)
 	if status >= http.StatusInternalServerError {
@@ -164,8 +162,6 @@ func (h *OrderHandler) respondError(w http.ResponseWriter, r *http.Request, err 
 	writeError(w, status, code, msg)
 }
 
-// decodeJSON строго разбирает тело: ограничение размера, запрет
-// неизвестных полей и мусора после JSON-объекта.
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	dec := json.NewDecoder(r.Body)
