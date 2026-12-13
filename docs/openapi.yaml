@@ -3,7 +3,7 @@ info:
   title: Order Service API
   version: 1.0.0
   description: |
-    Бэкенд-сервис заказов с in-memory хранилищем.
+    Бэкенд-сервис заказов. Данные хранятся в PostgreSQL.
 
     * Цены в копейках целыми числами.
     * `total_price = Σ price * quantity`.
@@ -12,8 +12,8 @@ info:
       `completed` и `cancelled` — конечные статусы. Недопустимый переход → **409 Conflict**.
     * Все ошибки возвращаются в едином формате `{"error": "...", "code": "..."}`.
     * Каждый ответ содержит заголовок `X-Request-ID` (берётся из запроса или генерируется).
-servers:
-  - url: http://localhost:8080
+  servers:
+    - url: http://localhost:8080
 tags:
   - name: health
   - name: orders
@@ -95,6 +95,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Order"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -146,6 +148,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HistoryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -297,7 +301,7 @@ components:
 
   responses:
     BadRequest:
-      description: Некорректный JSON или невалидные данные
+      description: Некорректный JSON, невалидные данные или id не в формате UUID
       content:
         application/json:
           schema:
@@ -311,6 +315,11 @@ components:
               value:
                 error: "invalid JSON: unexpected EOF"
                 code: INVALID_JSON
+            invalidId:
+              summary: id в пути не в формате UUID
+              value:
+                error: "id: must be a valid UUID"
+                code: VALIDATION_ERROR
     NotFound:
       description: Заказ не найден
       content:
