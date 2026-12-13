@@ -25,6 +25,10 @@ func CanTransition(from, to order.Status) bool {
 	return false
 }
 
+func now() time.Time {
+	return time.Now().UTC().Truncate(time.Microsecond)
+}
+
 type Option func(*OrderService)
 
 func WithClock(now func() time.Time) Option {
@@ -44,7 +48,7 @@ type OrderService struct {
 func New(repo order.Repository, opts ...Option) *OrderService {
 	s := &OrderService{
 		repo:  repo,
-		now:   func() time.Time { return time.Now().UTC() },
+		now:   now,
 		newID: NewUUID,
 	}
 	for _, opt := range opts {
