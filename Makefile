@@ -21,6 +21,12 @@ cover-html:
 	go test ./internal/service/... -coverprofile=coverage.out
 	go tool cover -html=coverage.out
 
+TEST_PKGS = $(shell go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./...)
+
+cover-all:
+	go test $(TEST_PKGS) -coverprofile=coverage.out
+	go tool cover -func=coverage.out | tail -1
+
 vet:
 	go vet ./...
 
@@ -52,4 +58,5 @@ test-integration:
 	@until docker exec $(TEST_DB_CONTAINER) pg_isready -h 127.0.0.1 -U orders -d orders_test >/dev/null 2>&1; do sleep 1; done
 	TEST_DATABASE_URL='$(TEST_DB_URL)' go test ./internal/repository/postgres/... -count=1 -v; \
 		status=$$?; docker rm -f $(TEST_DB_CONTAINER) >/dev/null; exit $$status
+
 

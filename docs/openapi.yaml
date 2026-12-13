@@ -5,15 +5,17 @@ info:
   description: |
     Бэкенд-сервис заказов. Данные хранятся в PostgreSQL.
 
-    * Цены в копейках целыми числами.
+    * Цены — целые числа в минимальных денежных единицах (копейках).
     * `total_price = Σ price * quantity`.
     * Новый заказ получает статус `new`. Допустимые переходы:
       `new → processing`, `new → cancelled`, `processing → completed`, `processing → cancelled`.
       `completed` и `cancelled` — конечные статусы. Недопустимый переход → **409 Conflict**.
     * Все ошибки возвращаются в едином формате `{"error": "...", "code": "..."}`.
     * Каждый ответ содержит заголовок `X-Request-ID` (берётся из запроса или генерируется).
-  servers:
-    - url: http://localhost:8080
+    * Неизвестный маршрут → **404** `NOT_FOUND`, неподдерживаемый HTTP-метод → **405** `METHOD_NOT_ALLOWED`
+      (ответы `RouteNotFound` и `MethodNotAllowed` в `components/responses`).
+servers:
+  - url: http://localhost:8080
 tags:
   - name: health
   - name: orders
@@ -65,6 +67,8 @@ paths:
                 $ref: "#/components/schemas/Order"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/AlreadyExists"
         "500":
           $ref: "#/components/responses/InternalError"
     get:
@@ -286,15 +290,17 @@ components:
       properties:
         error:
           type: string
-          description: Человекочитаемое описание
+          description: Описание ошибки
+          example: status transition is not allowed
         code:
           type: string
-          description: Машиночитаемый код
+          description: Код ошибки — по нему клиент определяет, что произошло; текст в error может меняться, код — нет
           enum:
             - INVALID_JSON
             - VALIDATION_ERROR
             - ORDER_NOT_FOUND
             - INVALID_STATUS_TRANSITION
+            - ORDER_ALREADY_EXISTS
             - NOT_FOUND
             - METHOD_NOT_ALLOWED
             - INTERNAL_ERROR
@@ -338,6 +344,33 @@ components:
           example:
             error: status transition is not allowed
             code: INVALID_STATUS_TRANSITION
+    AlreadyExists:
+      description: Заказ с таким id уже существует
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: order already exists
+            code: ORDER_ALREADY_EXISTS
+    RouteNotFound:
+      description: Неизвестный маршрут
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: route not found
+            code: NOT_FOUND
+    MethodNotAllowed:
+      description: HTTP-метод не поддерживается этим маршрутом
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: method not allowed
+            code: METHOD_NOT_ALLOWED
     InternalError:
       description: Неожиданная внутренняя ошибка
       content:

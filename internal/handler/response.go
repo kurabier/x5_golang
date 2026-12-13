@@ -14,6 +14,7 @@ const (
 	CodeValidation              = "VALIDATION_ERROR"
 	CodeOrderNotFound           = "ORDER_NOT_FOUND"
 	CodeInvalidStatusTransition = "INVALID_STATUS_TRANSITION"
+	CodeOrderAlreadyExists      = "ORDER_ALREADY_EXISTS"
 	CodeNotFound                = "NOT_FOUND"
 	CodeMethodNotAllowed        = "METHOD_NOT_ALLOWED"
 	CodeInternal                = "INTERNAL_ERROR"
@@ -42,12 +43,12 @@ func mapError(err error) (status int, code, message string) {
 	switch {
 	case errors.As(err, &vErr):
 		return http.StatusBadRequest, CodeValidation, vErr.Error()
-	case errors.Is(err, order.ErrValidation):
-		return http.StatusBadRequest, CodeValidation, order.ErrValidation.Error()
 	case errors.Is(err, order.ErrNotFound):
 		return http.StatusNotFound, CodeOrderNotFound, order.ErrNotFound.Error()
 	case errors.Is(err, order.ErrInvalidStatusTransition):
 		return http.StatusConflict, CodeInvalidStatusTransition, order.ErrInvalidStatusTransition.Error()
+	case errors.Is(err, order.ErrAlreadyExists):
+		return http.StatusConflict, CodeOrderAlreadyExists, order.ErrAlreadyExists.Error()
 	default:
 		return http.StatusInternalServerError, CodeInternal, "internal server error"
 	}

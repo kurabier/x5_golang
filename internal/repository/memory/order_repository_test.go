@@ -22,6 +22,7 @@ func sampleOrder(id string) *order.Order {
 }
 
 func TestOrderRepository_CreateAndGet(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		seed    []string
@@ -35,6 +36,7 @@ func TestOrderRepository_CreateAndGet(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			r := NewOrderRepository()
 			ctx := context.Background()
 			for _, id := range tt.seed {
@@ -64,6 +66,7 @@ func TestOrderRepository_CreateAndGet(t *testing.T) {
 }
 
 func TestOrderRepository_ReturnsCopies(t *testing.T) {
+	t.Parallel()
 	r := NewOrderRepository()
 	ctx := context.Background()
 	src := sampleOrder("a")
@@ -86,6 +89,7 @@ func TestOrderRepository_ReturnsCopies(t *testing.T) {
 }
 
 func TestOrderRepository_ListKeepsInsertionOrder(t *testing.T) {
+	t.Parallel()
 	r := NewOrderRepository()
 	ctx := context.Background()
 	ids := []string{"c", "a", "b"}
@@ -106,6 +110,7 @@ func TestOrderRepository_ListKeepsInsertionOrder(t *testing.T) {
 }
 
 func TestOrderRepository_Update(t *testing.T) {
+	t.Parallel()
 	errReject := errors.New("rejected")
 	tests := []struct {
 		name       string
@@ -140,6 +145,7 @@ func TestOrderRepository_Update(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			r := NewOrderRepository()
 			ctx := context.Background()
 			if err := r.Create(ctx, sampleOrder("a")); err != nil {
@@ -158,6 +164,7 @@ func TestOrderRepository_Update(t *testing.T) {
 }
 
 func TestOrderRepository_CancelledContext(t *testing.T) {
+	t.Parallel()
 	r := NewOrderRepository()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -176,6 +183,7 @@ func TestOrderRepository_CancelledContext(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if err := tt.call(); !errors.Is(err, context.Canceled) {
 				t.Errorf("err = %v, want context.Canceled", err)
 			}

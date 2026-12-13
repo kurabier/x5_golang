@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -60,6 +61,7 @@ func createOrder(t *testing.T, h http.Handler) order.Order {
 }
 
 func TestHealth(t *testing.T) {
+	t.Parallel()
 	rec := do(t, newServer(t), http.MethodGet, "/health", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
@@ -73,6 +75,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestCreateOrder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		body       string
@@ -98,6 +101,7 @@ func TestCreateOrder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			rec := do(t, newServer(t), http.MethodPost, "/api/v1/orders", tt.body)
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d, body %s", rec.Code, tt.wantStatus, rec.Body)
@@ -123,6 +127,7 @@ func TestCreateOrder(t *testing.T) {
 }
 
 func TestGetAndListOrders(t *testing.T) {
+	t.Parallel()
 	h := newServer(t)
 
 	rec := do(t, h, http.MethodGet, "/api/v1/orders", "")
@@ -170,6 +175,7 @@ func TestGetAndListOrders(t *testing.T) {
 }
 
 func TestUpdateStatusAndHistory(t *testing.T) {
+	t.Parallel()
 	h := newServer(t)
 	o := createOrder(t, h)
 
@@ -250,6 +256,7 @@ func (s stubService) History(context.Context, string) ([]order.StatusChange, err
 }
 
 func TestInternalErrorsAreHidden(t *testing.T) {
+	t.Parallel()
 	secret := errors.New("db password is hunter2")
 	h := handler.NewRouter(stubService{err: secret}, discardLogger())
 
@@ -262,6 +269,7 @@ func TestInternalErrorsAreHidden(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			t.Parallel()
 			rec := do(t, h, tt.method, tt.path, tt.body)
 			if rec.Code != http.StatusInternalServerError {
 				t.Fatalf("status = %d", rec.Code)
@@ -277,6 +285,7 @@ func TestInternalErrorsAreHidden(t *testing.T) {
 }
 
 func TestRecoveryAndLogging(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	h := handler.NewRouter(stubService{panic: true}, logger)
@@ -309,6 +318,7 @@ func TestRecoveryAndLogging(t *testing.T) {
 }
 
 func TestUnknownRouteAndMethod(t *testing.T) {
+	t.Parallel()
 	h := newServer(t)
 	tests := []struct {
 		method, path string
@@ -320,6 +330,7 @@ func TestUnknownRouteAndMethod(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			t.Parallel()
 			rec := do(t, h, tt.method, tt.path, "")
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -332,6 +343,7 @@ func TestUnknownRouteAndMethod(t *testing.T) {
 }
 
 func TestSwagger(t *testing.T) {
+	t.Parallel()
 	h := newServer(t)
 	tests := []struct {
 		path, contains string
@@ -343,12 +355,45 @@ func TestSwagger(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
+			t.Parallel()
 			rec := do(t, h, http.MethodGet, tt.path, "")
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
 			}
 			if !strings.Contains(rec.Body.String(), tt.contains) {
 				t.Errorf("body does not contain %q", tt.contains)
+			}
+		})
+	}
+}
+
+// Доменные ошибки превращаются в HTTP-коды, в том числе обёрнутые через %w,
+// как их возвращают сервис и репозиторий.
+func TestErrorMapping(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantCode   string
+	}{
+		{"ошибка валидации", order.NewValidationError("status", "unknown"), http.StatusBadRequest, handler.CodeValidation},
+		{"заказ не найден", order.ErrNotFound, http.StatusNotFound, handler.CodeOrderNotFound},
+		{"недопустимый переход", order.ErrInvalidStatusTransition, http.StatusConflict, handler.CodeInvalidStatusTransition},
+		{"заказ уже существует", order.ErrAlreadyExists, http.StatusConflict, handler.CodeOrderAlreadyExists},
+		{"обёрнутая ошибка", fmt.Errorf("get order: %w", order.ErrNotFound), http.StatusNotFound, handler.CodeOrderNotFound},
+		{"неизвестная ошибка", errors.New("boom"), http.StatusInternalServerError, handler.CodeInternal},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := handler.NewRouter(stubService{err: tt.err}, discardLogger())
+			rec := do(t, h, http.MethodGet, "/api/v1/orders/"+missingID, "")
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if got := decode[handler.ErrorResponse](t, rec); got.Code != tt.wantCode {
+				t.Errorf("code = %q, want %q", got.Code, tt.wantCode)
 			}
 		})
 	}

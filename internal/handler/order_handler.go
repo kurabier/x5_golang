@@ -34,13 +34,7 @@ func NewOrderHandler(svc OrderService, logger *slog.Logger) *OrderHandler {
 }
 
 type CreateOrderRequest struct {
-	Items []ItemRequest `json:"items"`
-}
-
-type ItemRequest struct {
-	Name     string `json:"name"`
-	Quantity int64  `json:"quantity"`
-	Price    int64  `json:"price"`
+	Items []order.Item `json:"items"`
 }
 
 type UpdateStatusRequest struct {
@@ -71,12 +65,7 @@ func (h *OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]order.Item, len(req.Items))
-	for i, it := range req.Items {
-		items[i] = order.Item{Name: it.Name, Quantity: it.Quantity, Price: it.Price}
-	}
-
-	o, err := h.svc.Create(r.Context(), items)
+	o, err := h.svc.Create(r.Context(), req.Items)
 	if err != nil {
 		h.respondError(w, r, err)
 		return

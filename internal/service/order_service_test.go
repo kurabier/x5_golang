@@ -82,6 +82,7 @@ func (f failingRepo) Update(context.Context, string, order.UpdateFunc) (*order.O
 }
 
 func TestCreate(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		items     []order.Item
@@ -169,6 +170,7 @@ func TestCreate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			svc := newService(t)
 			got, err := svc.Create(context.Background(), tt.items)
 
@@ -215,6 +217,7 @@ func TestCreate(t *testing.T) {
 }
 
 func TestCreate_TrimsItemName(t *testing.T) {
+	t.Parallel()
 	svc := newService(t)
 	o, err := svc.Create(context.Background(), []order.Item{{Name: "  Keyboard  ", Quantity: 1, Price: 1}})
 	if err != nil {
@@ -226,6 +229,7 @@ func TestCreate_TrimsItemName(t *testing.T) {
 }
 
 func TestCreate_DependencyErrors(t *testing.T) {
+	t.Parallel()
 	errBoom := errors.New("boom")
 	tests := []struct {
 		name string
@@ -243,6 +247,7 @@ func TestCreate_DependencyErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := tt.svc.Create(context.Background(), validItems())
 			if !errors.Is(err, errBoom) {
 				t.Fatalf("err = %v, want %v", err, errBoom)
@@ -255,6 +260,7 @@ func TestCreate_DependencyErrors(t *testing.T) {
 }
 
 func TestCalculateTotal(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		items   []order.Item
@@ -278,6 +284,7 @@ func TestCalculateTotal(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got, err := service.CalculateTotal(tt.items)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
@@ -290,6 +297,7 @@ func TestCalculateTotal(t *testing.T) {
 }
 
 func TestGet(t *testing.T) {
+	t.Parallel()
 	svc := newService(t)
 	created := mustCreate(t, svc)
 
@@ -304,6 +312,7 @@ func TestGet(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			got, err := svc.Get(context.Background(), tt.id)
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
@@ -322,6 +331,7 @@ func TestGet(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		count int
@@ -332,6 +342,7 @@ func TestList(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			svc := newService(t)
 			var ids []string
 			for i := 0; i < tt.count; i++ {
@@ -355,6 +366,7 @@ func TestList(t *testing.T) {
 }
 
 func TestCanTransition(t *testing.T) {
+	t.Parallel()
 	all := []order.Status{order.StatusNew, order.StatusProcessing, order.StatusCompleted, order.StatusCancelled}
 	allowed := map[[2]order.Status]bool{
 		{order.StatusNew, order.StatusProcessing}:       true,
@@ -376,6 +388,7 @@ func TestCanTransition(t *testing.T) {
 }
 
 func TestUpdateStatus(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		prepare []order.Status
@@ -425,6 +438,7 @@ func TestUpdateStatus(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			svc := newService(t)
 			created := mustCreate(t, svc)
 			moveTo(t, svc, created.ID, tt.prepare...)
@@ -458,6 +472,7 @@ func TestUpdateStatus(t *testing.T) {
 }
 
 func TestUpdateStatus_NotFound(t *testing.T) {
+	t.Parallel()
 	svc := newService(t)
 	_, err := svc.UpdateStatus(context.Background(), "missing", order.StatusProcessing)
 	if !errors.Is(err, order.ErrNotFound) {
@@ -466,6 +481,7 @@ func TestUpdateStatus_NotFound(t *testing.T) {
 }
 
 func TestHistory(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		path []order.Status
@@ -491,6 +507,7 @@ func TestHistory(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			svc := newService(t)
 			o := mustCreate(t, svc)
 			for _, st := range tt.path {
@@ -526,6 +543,7 @@ func TestHistory(t *testing.T) {
 }
 
 func TestHistory_NotFound(t *testing.T) {
+	t.Parallel()
 	svc := newService(t)
 	if _, err := svc.History(context.Background(), "missing"); !errors.Is(err, order.ErrNotFound) {
 		t.Fatalf("err = %v, want %v", err, order.ErrNotFound)
@@ -533,6 +551,7 @@ func TestHistory_NotFound(t *testing.T) {
 }
 
 func TestRepositoryErrorsArePropagated(t *testing.T) {
+	t.Parallel()
 	errBoom := errors.New("storage is down")
 	svc := service.New(failingRepo{err: errBoom})
 	ctx := context.Background()
@@ -548,6 +567,7 @@ func TestRepositoryErrorsArePropagated(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if err := tt.call(); !errors.Is(err, errBoom) {
 				t.Fatalf("err = %v, want %v", err, errBoom)
 			}
@@ -556,6 +576,7 @@ func TestRepositoryErrorsArePropagated(t *testing.T) {
 }
 
 func TestUpdateStatus_Concurrent(t *testing.T) {
+	t.Parallel()
 	svc := newService(t)
 	o := mustCreate(t, svc)
 
@@ -601,6 +622,7 @@ func TestUpdateStatus_Concurrent(t *testing.T) {
 }
 
 func TestNew_DefaultsProduceUUIDAndUTC(t *testing.T) {
+	t.Parallel()
 	svc := service.New(memory.NewOrderRepository())
 	o, err := svc.Create(context.Background(), validItems())
 	if err != nil {
@@ -616,6 +638,7 @@ func TestNew_DefaultsProduceUUIDAndUTC(t *testing.T) {
 }
 
 func TestNewUUID_Unique(t *testing.T) {
+	t.Parallel()
 	seen := make(map[string]struct{})
 	for i := 0; i < 1000; i++ {
 		id, err := service.NewUUID()
