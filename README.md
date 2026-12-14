@@ -1,42 +1,64 @@
 # Order Service
 
-Бэкенд-сервис заказов на Go (выполнила Алинка Лисянская): создание заказа, получение заказа и списка,
-смена статуса по правилам жизненного цикла и история статусов.
-Хранилище in-memory, HTTP-роутер [chi](https://github.com/go-chi/chi).
+Сервис заказов на Go (выполнила Алинка Лисянская): создание и получение заказов, смена статуса, история статусов.
+Стек: Go, PostgreSQL 16, chi, pgx, goose, Docker Compose.
 
-## Быстрый старт
+## Запуск
 
-Требуется Go 1.22+.
+Через Docker Compose:
 
 ```bash
-go mod tidy
-make run             # или: go run ./cmd/api
+cp .env.example .env
+docker compose up --build
 ```
 
-Сервис слушает порт `8080` (меняется переменной окружения `PORT`):
+Сервис `http://localhost:8080`, Swagger `http://localhost:8080/swagger/`.
+Миграции применяются при старте.
+
+Локально (Go 1.26+), база в Docker:
 
 ```bash
-PORT=9090 go run ./cmd/api
+docker run -d --name order-service-db \
+  -e POSTGRES_USER=orders -e POSTGRES_PASSWORD=orders -e POSTGRES_DB=orders \
+  -p 5432:5432 postgres:16-alpine
+
+STORAGE=postgres \
+DATABASE_URL='postgres://orders:orders@localhost:5432/orders?sslmode=disable' \
+go run ./cmd/api
 ```
 
-* Swagger UI: <http://localhost:8080/swagger/>
-* Спецификация OpenAPI: <http://localhost:8080/swagger/openapi.yaml> (файл `docs/openapi.yaml`)
+Без базы: `make run` (хранилище в памяти).
 
-## Проверка
+## Переменные окружения
+
+| Переменная | По умолчанию | Описание |
+|------------|--------------|----------|
+| `PORT` | `8080` | Порт сервера |
+| `STORAGE` | `memory` | `postgres` или `memory` |
+| `DATABASE_URL` | — | Строка подключения, обязательна при `STORAGE=postgres` |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `orders` / — / `orders` | База в Docker Compose, пароль обязателен |
+
+Шаблон `.env.example`, сам `.env` не коммитится.
+
+## Тесты и качество кода
 
 ```bash
-go test ./...
-go test ./internal/service/... -cover
+go test ./...                          # модульные и API-тесты
+go test ./internal/service/... -cover  # покрытие сервисного слоя
+make cover-all                         # покрытие по всему проекту
 go vet ./...
 go build ./...
+make test-integration                  # интеграционные и API-тесты на PostgreSQL
+make lint                              # golangci-lint
 ```
 
-Или одной командой: `make check`.
-Дополнительно: `make test-race`, `make cover-html`.
+Без базы интеграционные тесты пропускаются. `make test-integration` сам поднимает временную базу и удаляет её.
+
+`make lint` запускает golangci-lint с конфигом `.golangci.yml`: включены все линтеры
+(в том числе `gosec`, `revive`, `errcheck`, `staticcheck`, `mnd`, `err113`) и все форматтеры,
+кроме явно перечисленных в конфиге исключений. Результат: 0 issues. Линтеры чистые, ура!
 
 ## API
-
-Формат запросов и ответов — JSON. Каждый ответ содержит заголовок `X-Request-ID`.
 
 | Метод | Путь | Назначение | Успех |
 |-------|------|------------|-------|
@@ -47,172 +69,49 @@ go build ./...
 | PATCH | `/api/v1/orders/{id}/status` | Изменение статуса | 200 |
 | GET   | `/api/v1/orders/{id}/history` | История статусов | 200 |
 
-### Примеры
-
-Создание заказа:
-
 ```bash
-curl -s -X POST localhost:8080/api/v1/orders \
-  -H 'Content-Type: application/json' \
-  -d '{"items":[{"name":"Keyboard","quantity":1,"price":500000},{"name":"Mouse","quantity":2,"price":150000}]}'
+curl -s -X POST localhost:8080/api/v1/orders -H 'Content-Type: application/json' \
+  -d '{"items":[{"name":"Keyboard","quantity":1,"price":500000}]}'
 ```
-
-```json
-{
-  "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-  "items": [
-    {"name": "Keyboard", "quantity": 1, "price": 500000},
-    {"name": "Mouse", "quantity": 2, "price": 150000}
-  ],
-  "total_price": 800000,
-  "status": "new",
-  "created_at": "2026-11-27T10:00:00Z",
-  "history": [{"status": "new", "changed_at": "2026-11-27T10:00:00Z"}]
-}
-```
-
-Смена статуса:
-
-```bash
-curl -s -X PATCH localhost:8080/api/v1/orders/<id>/status \
-  -H 'Content-Type: application/json' -d '{"status":"processing"}'
-```
-
-Остальные запросы:
-
-```bash
-curl -s localhost:8080/api/v1/orders
-curl -s localhost:8080/api/v1/orders/<id>
-curl -s localhost:8080/api/v1/orders/<id>/history
-```
-
-Ответ списка: `{"orders": [...]}` (пустой список `[]`, не `null`).
-Ответ истории: `{"order_id": "...", "history": [{"status": "...", "changed_at": "..."}]}`.
 
 ## Бизнес-правила
 
-**Модель.** Заказ содержит уникальный идентификатор (UUID v4), непустой список позиций,
-итоговую стоимость, текущий статус, дату создания и историю статусов.
-Цена хранится целым числом в минимальных денежных единицах (копейках).
+* Позиций хотя бы одна, название не пустое, `quantity > 0`, `price > 0`. Цены в копейках.
+* `total_price = Σ price * quantity`.
+* Новый заказ `new`. Переходы: `new => processing`, `new => cancelled`, `processing => completed`, `processing => cancelled`. `completed` и `cancelled` конечные.
+* Каждая успешная смена статуса добавляется в историю.
 
-**Валидация при создании:**
+## Ошибки
 
-1. список позиций не пустой;
-2. название товара заполнено (пробелы по краям обрезаются, а строка из пробелов считается пустой);
-3. `quantity > 0`;
-4. `price > 0`.
+Формат: `{"error": "...", "code": "..."}`. Внутренние детали клиенту не возвращаются.
 
-Заказ, у которого `price × quantity` или итоговая сумма переполняет `int64`, отклоняется.
+| HTTP | Когда |
+|------|-------|
+| 400 | Некорректный JSON, невалидные данные, `id` не в формате UUID |
+| 404 | Заказ не найден, неизвестный маршрут |
+| 405 | Метод не поддерживается маршрутом |
+| 409 | Недопустимый переход статуса, заказ с таким `id` уже существует |
+| 500 | Внутренняя ошибка |
 
-**Итоговая стоимость**, как и требовало задание: `total_price = Σ price × quantity`.
+## База данных
 
-**Жизненный цикл:** также оформлен по заданию:
-
-```
-
-* новый заказ автоматически получает статус `new`, а `completed` и `cancelled` являются конечными статусами;
-* то есть существуют только переходы разрешены `new => processing`, `new => cancelled`,
-  `processing => completed`, `processing => cancelled`;
-
-**История.** При создании записывается первая запись (`new`, время создания),
-далее каждая успешная смена статуса добавляет запись «новый статус + время изменения».
-Неудачные попытки в историю не попадают. Записи идут в хронологическом порядке.
-
-## Единый контракт ошибок
-
-```json
-{"error": "status transition is not allowed", "code": "INVALID_STATUS_TRANSITION"}
-```
-
-| HTTP | code | причина |
-|------|------|-------|
-| 400 | `INVALID_JSON` | Некорректный JSON, пустое тело, неизвестные поля, лишние данные после объекта, тело > 1 МБ |
-| 400 | `VALIDATION_ERROR` | Невалидные данные (сообщение указывает поле, например `items[0].quantity: must be greater than 0`) |
-| 404 | `ORDER_NOT_FOUND` | Заказ не найден |
-| 404 | `NOT_FOUND` | Неизвестный маршрут |
-| 405 | `METHOD_NOT_ALLOWED` | Метод не поддерживается маршрутом |
-| 409 | `INVALID_STATUS_TRANSITION` | Недопустимый переход статуса |
-| 500 | `INTERNAL_ERROR` | Неожиданная внутренняя ошибка или паника |
-
-Внутренние детали клиенту не возвращаются: при 500 тело всегда
-`{"error":"internal server error","code":"INTERNAL_ERROR"}`, а причина логируется.
-Доменные ошибки сопоставляются с HTTP-кодами через `errors.Is` / `errors.As`
-(`internal/handler/response.go`).
+* Таблицы: `orders`, `order_items`, `order_status_history` (связи 1:N, `ON DELETE CASCADE`), CHECK-ограничения и индексы под запросы.
+* Миграции: goose, `migrations/`, применяются при старте.
+* Создание заказа и смена статуса в транзакциях; смена статуса блокирует строку заказа (`SELECT ... FOR UPDATE`).
 
 ## Архитектура
 
-```
-HTTP request => handler => service => repository => in-memory storage
-```
+`handler => service => repository => PostgreSQL`. Зависимости передаются через конструкторы, репозиторий описан интерфейсом. Контекст запроса доходит до запросов к БД. По `SIGINT`/`SIGTERM` сервер дожидается активных запросов и закрывает соединения с базой.
 
-| Слой | Пакет | Ответственность |
-|------|-------|-----------------|
-| handler | `internal/handler` | Читает HTTP-запрос, проверяет формат JSON, вызывает сервис, формирует ответ, преобразует ошибки в HTTP-коды; middleware |
-| service | `internal/service` | Бизнес-логика: валидация, расчёт стоимости, проверка переходов статусов, формирование истории |
-| repository | `internal/repository/memory` | Хранение заказов, получение по ID и списком |
-| domain | `internal/order` | Модели `Order`, `Item`, `StatusChange`, доменные ошибки, интерфейс `Repository` |
+## Исправления по ревью
 
-## Надёжность
+Все замечания к текущему контролю учтены:
 
-Middleware (порядок: `RequestID => Logging => Recovery`):
-
-* **RequestID** берёт `X-Request-ID` из запроса или генерирует, кладёт в контекст и в ответ;
-* **Logging** структурированный JSON-лог (`log/slog`) на каждый запрос с полями
-  `method`, `path`, `status`, `duration`, `request_id`;
-* **Recovery** перехватывает панику, пишет её в лог со стеком и возвращает безопасный 500.
-
-Пример строки лога:
-
-```json
-{"time":"2026-11-27T10:00:00Z","level":"INFO","msg":"http request","method":"POST","path":"/api/v1/orders","status":201,"duration":182400,"request_id":"9f1c..."}
-```
-
-Сервер корректно завершается по `SIGINT`/`SIGTERM` (graceful shutdown) и имеет таймауты чтения/записи.
-
-## Тесты
-
-Table-driven тесты лежат рядом с кодом:
-
-* `internal/service/order_service_test.go` — все обязательные сценарии:
-  успешное создание; создание без позиций; пустое название; нулевые и отрицательные
-  `quantity` и `price`; расчёт итоговой стоимости (включая переполнение); получение
-  существующего и отсутствующего заказа; список заказов; допустимые переходы; недопустимые
-  переходы (полный перебор 4×4); запрет изменения конечного статуса; добавление записей
-  в историю; хронологический порядок истории; проброс ошибок репозитория; конкурентная смена статуса.
-* `internal/repository/memory/order_repository_test.go` — хранилище: дубликаты, копии,
-  порядок, атомарный `Update`, отменённый контекст.
-* `internal/handler/router_test.go` — HTTP-коды и формат ошибок для всех маршрутов,
-  сокрытие внутренних ошибок, recovery и поля лога, Swagger.
-
-## Структура проекта
-
-```
-.
-├── cmd/api/main.go                         # точка входа и сборка зависимостей
-├── docs/
-│   ├── docs.go                             # раздача Swagger UI и спецификации (go:embed)
-│   ├── openapi.yaml                        # спецификация OpenAPI 3
-│   ├── swagger.html                        # страница Swagger UI
-│   └── README.md
-├── internal/
-│   ├── handler/
-│   │   ├── middleware.go                   # request id, логирование, recovery
-│   │   ├── order_handler.go                # хендлеры и DTO
-│   │   ├── response.go                     # JSON-ответы и маппинг ошибок
-│   │   ├── router.go                       # маршруты chi
-│   │   └── router_test.go
-│   ├── order/
-│   │   ├── errors.go                       # доменные ошибки
-│   │   ├── model.go                        # Order, Item, StatusChange, Status
-│   │   └── repository.go                   # интерфейс Repository
-│   ├── repository/memory/
-│   │   ├── order_repository.go             # in-memory реализация
-│   │   └── order_repository_test.go
-│   └── service/
-│       ├── order_service.go                # бизнес-логика
-│       └── order_service_test.go
-├── .gitignore
-├── go.mod / go.sum
-├── Makefile
-└── README.md
-```
+* добавлен `.env.example`;
+* `id` не в формате UUID возвращает `400`, а не `404`;
+* в OpenAPI описаны ответы `404` (неизвестный маршрут), `405` и `409`;
+* ошибка "заказ уже существует" отдаёт `409` с кодом `ORDER_ALREADY_EXISTS`; недостижимая ветка в маппинге ошибок удалена;
+* убран дублирующий DTO `ItemRequest`: запрос разбирается прямо в модель `order.Item`;
+* у пакета `internal/order` появились свои тесты;
+* `make cover-all` считает покрытие по всему проекту, а не только сервисного слоя;
+* независимые тесты запускаются параллельно (`t.Parallel()`), проверено с `-race`.
