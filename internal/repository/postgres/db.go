@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	// Регистрирует драйвер "pgx" для database/sql: напрямую пакет не используется.
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 

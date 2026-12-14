@@ -12,15 +12,23 @@ const (
 	readHeaderTimeout = 5 * time.Second
 	readTimeout       = 10 * time.Second
 	writeTimeout      = 10 * time.Second
-	idleTimeout       = 60 * time.Second
+	idleTimeout       = 60 * time.Second // keep-alive между запросами
 
 	shutdownTimeout  = 10 * time.Second
 	dbConnectTimeout = 10 * time.Second
 )
 
+// Типы хранилища.
 const (
 	storageMemory   = "memory"
 	storagePostgres = "postgres"
+)
+
+// Ошибки конфигурации.
+var (
+	errInvalidPort         = errors.New("invalid PORT: must be a number from 1 to 65535")
+	errDatabaseURLRequired = errors.New("DATABASE_URL is required when STORAGE=postgres")
+	errInvalidStorage      = errors.New("invalid STORAGE: must be memory or postgres")
 )
 
 type config struct {
@@ -37,18 +45,17 @@ func loadConfig() (config, error) {
 	}
 
 	if p, err := strconv.Atoi(cfg.Port); err != nil || p < 1 || p > 65535 {
-		return config{}, fmt.Errorf("invalid PORT %q: must be a number from 1 to 65535", cfg.Port)
+		return config{}, fmt.Errorf("%w: got %q", errInvalidPort, cfg.Port)
 	}
 
 	switch cfg.Storage {
 	case storageMemory:
 	case storagePostgres:
 		if cfg.DatabaseURL == "" {
-			return config{}, errors.New("DATABASE_URL is required when STORAGE=postgres")
+			return config{}, errDatabaseURLRequired
 		}
 	default:
-		return config{}, fmt.Errorf("invalid STORAGE %q: must be %q or %q",
-			cfg.Storage, storageMemory, storagePostgres)
+		return config{}, fmt.Errorf("%w: got %q", errInvalidStorage, cfg.Storage)
 	}
 	return cfg, nil
 }

@@ -75,6 +75,8 @@ func run(logger *slog.Logger) error {
 	return srv.Shutdown(shutdownCtx)
 }
 
+//
+//nolint:ireturn // фабрика: выбирает реализацию интерфейса по конфигурации
 func newRepository(ctx context.Context, cfg config, logger *slog.Logger) (order.Repository, func(), error) {
 	if cfg.Storage == storageMemory {
 		return memory.NewOrderRepository(), func() {}, nil

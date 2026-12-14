@@ -345,7 +345,7 @@ func TestList(t *testing.T) {
 			t.Parallel()
 			svc := newService(t)
 			var ids []string
-			for i := 0; i < tt.count; i++ {
+			for range tt.count {
 				ids = append(ids, mustCreate(t, svc).ID)
 			}
 
@@ -379,6 +379,7 @@ func TestCanTransition(t *testing.T) {
 		for _, to := range all {
 			want := allowed[[2]order.Status{from, to}]
 			t.Run(fmt.Sprintf("%s->%s", from, to), func(t *testing.T) {
+				t.Parallel()
 				if got := service.CanTransition(from, to); got != want {
 					t.Errorf("CanTransition(%s, %s) = %v, want %v", from, to, got, want)
 				}
@@ -585,7 +586,7 @@ func TestUpdateStatus_Concurrent(t *testing.T) {
 	var mu sync.Mutex
 	success, conflicts := 0, 0
 
-	for i := 0; i < workers; i++ {
+	for i := range workers {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -640,7 +641,7 @@ func TestNew_DefaultsProduceUUIDAndUTC(t *testing.T) {
 func TestNewUUID_Unique(t *testing.T) {
 	t.Parallel()
 	seen := make(map[string]struct{})
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		id, err := service.NewUUID()
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)

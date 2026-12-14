@@ -19,9 +19,10 @@ import (
 	"order-service/internal/service"
 )
 
+// missingID — корректный UUID, которого нет в хранилище.
 const missingID = "00000000-0000-4000-8000-000000000000"
 
-func discardLogger() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }
+func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 func newServer(t *testing.T) http.Handler {
 	t.Helper()
@@ -34,7 +35,7 @@ func do(t *testing.T, h http.Handler, method, path, body string) *httptest.Respo
 	if body != "" {
 		r = strings.NewReader(body)
 	}
-	req := httptest.NewRequest(method, path, r)
+	req := httptest.NewRequestWithContext(t.Context(), method, path, r)
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -157,6 +158,7 @@ func TestGetAndListOrders(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			rec := do(t, h, http.MethodGet, "/api/v1/orders/"+tt.id, "")
 			if rec.Code != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
@@ -174,8 +176,9 @@ func TestGetAndListOrders(t *testing.T) {
 	}
 }
 
+// Шаги двигают один заказ по цепочке статусов, поэтому ни сам тест,
+// ни его подтесты не параллельные.
 func TestUpdateStatusAndHistory(t *testing.T) {
-	t.Parallel()
 	h := newServer(t)
 	o := createOrder(t, h)
 
@@ -290,7 +293,7 @@ func TestRecoveryAndLogging(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	h := handler.NewRouter(stubService{panic: true}, logger)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/orders", strings.NewReader(`{"items":[]}`))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/orders", strings.NewReader(`{"items":[]}`))
 	req.Header.Set(handler.RequestIDHeader, "req-123")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)

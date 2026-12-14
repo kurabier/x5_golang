@@ -6,6 +6,7 @@ import (
 )
 
 func TestIsValidID(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		id   string
@@ -30,6 +31,7 @@ func TestIsValidID(t *testing.T) {
 }
 
 func TestStatusValid(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		s    Status
 		want bool
@@ -67,6 +69,7 @@ func TestOrderClone(t *testing.T) {
 }
 
 func TestValidationError(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, field, msg, want string
 	}{
@@ -86,4 +89,3 @@ func TestValidationError(t *testing.T) {
 		})
 	}
 }
-

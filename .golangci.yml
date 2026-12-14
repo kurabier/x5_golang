@@ -1,0 +1,78 @@
+version: "2"
+run:
+  issues-exit-code: 1
+  tests: true
+linters:
+  default: all
+  disable:
+    - contextcheck
+    - depguard
+    - exhaustive
+    - exhaustruct
+    - exhaustruct_v5
+    - forcetypeassert
+    - funcorder
+    - gochecknoglobals
+    - godox
+    - gomodguard
+    - inamedparam
+    - lll
+    - noinlineerr
+    - nolintlint
+    - musttag
+    - nlreturn
+    - paralleltest
+    - tagliatelle
+    - testpackage
+    - varnamelen
+    - wrapcheck
+    - wsl
+    - wsl_v5
+  settings:
+    cyclop:
+      max-complexity: 12
+    funlen:
+      lines: 100
+    gosec:
+      excludes:
+        - G404
+    mnd:
+      ignored-numbers:
+        - "0o600"
+        - "0o755"
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - err113
+          - goconst
+          - gocognit
+          - cyclop
+          - funlen
+          - ireturn
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
+formatters:
+  default: all
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - localmodule
+        - blank
+        - dot
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$

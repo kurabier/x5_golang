@@ -1,4 +1,4 @@
-.PHONY: run build test test-race cover cover-html vet fmt tidy check clean test-integration
+.PHONY: run build test test-race cover cover-html vet fmt tidy check clean test-integration lint
 
 BIN := bin/order-service
 
@@ -59,4 +59,5 @@ test-integration:
 	TEST_DATABASE_URL='$(TEST_DB_URL)' go test ./internal/repository/postgres/... -count=1 -v; \
 		status=$$?; docker rm -f $(TEST_DB_CONTAINER) >/dev/null; exit $$status
 
-
+lint:
+	golangci-lint run ./...

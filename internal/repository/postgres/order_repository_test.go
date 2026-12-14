@@ -258,10 +258,8 @@ func TestUpdate_ConcurrentIsSerialized(t *testing.T) {
 		mu      sync.Mutex
 		success int
 	)
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range workers {
+		wg.Go(func() {
 			_, err := repo.Update(ctx, o.ID, func(cur *order.Order) error {
 				if cur.Status != order.StatusNew {
 					return order.ErrInvalidStatusTransition
@@ -281,7 +279,7 @@ func TestUpdate_ConcurrentIsSerialized(t *testing.T) {
 			default:
 				t.Errorf("unexpected error: %v", err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

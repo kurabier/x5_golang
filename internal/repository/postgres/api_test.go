@@ -16,7 +16,7 @@ import (
 
 func TestAPIWithPostgres(t *testing.T) {
 	repo := newRepo(t)
-	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	srv := httptest.NewServer(handler.NewRouter(service.New(repo), logger))
 	defer srv.Close()
 
@@ -26,7 +26,7 @@ func TestAPIWithPostgres(t *testing.T) {
 		if body != "" {
 			r = strings.NewReader(body)
 		}
-		req, err := http.NewRequest(method, srv.URL+path, r)
+		req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+path, r)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -48,6 +49,7 @@ func newRequestID() string {
 // statusRecorder запоминает код ответа и факт записи заголовков.
 type statusRecorder struct {
 	http.ResponseWriter
+
 	status      int
 	wroteHeader bool
 }
@@ -107,8 +109,7 @@ func Recovery(logger *slog.Logger) func(http.Handler) http.Handler {
 				if p == nil {
 					return
 				}
-				// http.ErrAbortHandler — штатный способ прервать ответ, его не глушим.
-				if p == http.ErrAbortHandler {
+				if err, ok := p.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 					panic(p)
 				}
 				logger.ErrorContext(r.Context(), "panic recovered",

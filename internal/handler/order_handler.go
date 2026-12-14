@@ -16,6 +16,13 @@ import (
 
 const maxBodyBytes = 1 << 20
 
+var (
+	errEmptyBody    = errors.New("request body is empty")
+	errBodyTooLarge = errors.New("request body is too large")
+	errInvalidJSON  = errors.New("invalid JSON")
+	errExtraJSON    = errors.New("invalid JSON: body must contain a single JSON object")
+)
+
 type OrderService interface {
 	Create(ctx context.Context, items []order.Item) (*order.Order, error)
 	Get(ctx context.Context, id string) (*order.Order, error)
@@ -160,15 +167,15 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 		var maxErr *http.MaxBytesError
 		switch {
 		case errors.Is(err, io.EOF):
-			return errors.New("request body is empty")
+			return errEmptyBody
 		case errors.As(err, &maxErr):
-			return fmt.Errorf("request body is larger than %d bytes", maxErr.Limit)
+			return fmt.Errorf("%w: limit is %d bytes", errBodyTooLarge, maxErr.Limit)
 		default:
-			return fmt.Errorf("invalid JSON: %s", err.Error())
+			return fmt.Errorf("%w: %w", errInvalidJSON, err)
 		}
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return errors.New("invalid JSON: body must contain a single JSON object")
+		return errExtraJSON
 	}
 	return nil
 }

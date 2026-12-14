@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,12 +18,7 @@ var transitions = map[order.Status][]order.Status{
 }
 
 func CanTransition(from, to order.Status) bool {
-	for _, allowed := range transitions[from] {
-		if allowed == to {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(transitions[from], to)
 }
 
 func now() time.Time {
@@ -166,12 +162,20 @@ func CalculateTotal(items []order.Item) (int64, error) {
 	return total, nil
 }
 
+// Биты, которые по RFC 4122 отличают UUID версии 4 от случайных 16 байт.
+const (
+	uuidVersionMask = 0x0f // байт 6: обнуляем старшие 4 бита...
+	uuidVersion4    = 0x40 // ...и записываем туда версию 4
+	uuidVariantMask = 0x3f // байт 8: обнуляем старшие 2 бита...
+	uuidVariantRFC  = 0x80 // ...и записываем туда вариант RFC 4122 (10xx)
+)
+
 func NewUUID() (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
 	}
-	b[6] = (b[6] & 0x0f) | 0x40 // версия 4
-	b[8] = (b[8] & 0x3f) | 0x80 // вариант RFC 4122
+	b[6] = (b[6] & uuidVersionMask) | uuidVersion4
+	b[8] = (b[8] & uuidVariantMask) | uuidVariantRFC
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }

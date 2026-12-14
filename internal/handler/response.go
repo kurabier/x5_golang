@@ -8,7 +8,6 @@ import (
 	"order-service/internal/order"
 )
 
-// Машиночитаемые коды ошибок единого контракта.
 const (
 	CodeInvalidJSON             = "INVALID_JSON"
 	CodeValidation              = "VALIDATION_ERROR"
@@ -20,25 +19,30 @@ const (
 	CodeInternal                = "INTERNAL_ERROR"
 )
 
-// ErrorResponse — единый формат ошибки.
 type ErrorResponse struct {
 	Error string `json:"error"`
 	Code  string `json:"code"`
 }
 
+const internalErrorBody = `{"error":"internal server error","code":"INTERNAL_ERROR"}`
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		status, body = http.StatusInternalServerError, []byte(internalErrorBody)
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	_, _ = w.Write(body) // клиент мог отключиться; сообщить ему об этом уже нельзя
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, ErrorResponse{Error: message, Code: code})
 }
 
-// mapError переводит доменную ошибку в HTTP-статус, код и безопасное сообщение.
+// mapError переводит доменную ошибку в HTTP-статус, код и безопасное сообщение
 // Неизвестные ошибки превращаются в 500 без внутренних деталей.
-func mapError(err error) (status int, code, message string) {
+func mapError(err error) (int, string, string) {
 	var vErr *order.ValidationError
 	switch {
 	case errors.As(err, &vErr):

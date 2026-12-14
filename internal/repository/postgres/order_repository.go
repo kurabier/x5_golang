@@ -44,6 +44,8 @@ VALUES ($1, $2, $3)`
 	updateStatusSQL = `UPDATE orders SET status = $2 WHERE id = $1`
 )
 
+var errHistoryRemoved = errors.New("update must not remove status history entries")
+
 type OrderRepository struct {
 	db *sql.DB
 }
@@ -139,7 +141,7 @@ func (r *OrderRepository) Update(ctx context.Context, id string, fn order.Update
 			}
 		}
 		if len(next.History) < len(current.History) {
-			return errors.New("update must not remove status history entries")
+			return errHistoryRemoved
 		}
 		if err := insertHistory(ctx, tx, id, next.History[len(current.History):]); err != nil {
 			return err
